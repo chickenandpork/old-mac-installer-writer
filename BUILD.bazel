@@ -1,0 +1,70 @@
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+genrule(
+    name = "xorriso_binary",
+    srcs = [
+        "@xorriso_src//:all",
+        "@xorriso_src//:configure_script",
+    ],
+    outs = ["xorriso"],
+    cmd = """
+set -eu
+output="$$(pwd)/$@"
+source_dir="$$(dirname \"$(location @xorriso_src//:configure_script)\")"
+build_dir="$$(mktemp -d \"$${TMPDIR:-$$(pwd)}/xorriso-build.XXXXXX\")"
+cleanup() { rm -rf \"$$build_dir\"; }
+trap cleanup EXIT
+cp -R \"$$source_dir/.\" \"$$build_dir/\"
+cd \"$$build_dir\"
+./configure --prefix=\"$$build_dir/install\"
+make -j2 xorriso/xorriso
+candidate=\"$$build_dir/xorriso/xorriso\"
+if [ -x \"$$candidate\" ]; then
+  mkdir -p "$$(dirname \"$$output\")"
+  cp \"$$candidate\" \"$$output\"
+  exit 0
+fi
+echo "Built xorriso executable was not found" >&2
+exit 1
+""",
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "zstd_binary",
+    srcs = [
+        "@zstd_src//:all",
+        "@zstd_src//:makefile",
+    ],
+    outs = ["zstd"],
+    cmd = """
+set -eu
+output="$$(pwd)/$@"
+source_dir="$$(dirname \"$(location @zstd_src//:makefile)\")"
+build_dir="$$(mktemp -d \"$${TMPDIR:-$$(pwd)}/zstd-build.XXXXXX\")"
+cleanup() { rm -rf \"$$build_dir\"; }
+trap cleanup EXIT
+cp -R \"$$source_dir/.\" \"$$build_dir/\"
+make -C \"$$build_dir/programs\" -j2 zstd
+mkdir -p "$$(dirname \"$$output\")"
+cp \"$$build_dir/programs/zstd\" \"$$output\"
+""",
+    visibility = ["//visibility:public"],
+)
+
+sh_binary(
+    name = "build_ubuntu_imac11_1_usb",
+    args = [
+        "$(location :xorriso_binary)",
+        "$(location :zstd_binary)",
+        "$(location @ubuntu_iso//file:file)",
+    ],
+    data = [
+        ":xorriso_binary",
+        ":zstd_binary",
+        "@ubuntu_iso//file:file",
+        "outputs/build-ubuntu-imac11-1-usb.sh",
+        "outputs/patch-casper-initrd.sh",
+    ],
+    srcs = ["outputs/run-build-ubuntu-imac11-1-usb.sh"],
+)
